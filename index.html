@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quem cai — Brasileirao 2026</title>
-<meta name="description" content="Simule os jogos que faltam de Internacional, Gremio, Vasco e Mirassol e veja quais dois caem.">
+<meta name="description" content="Simule a ultima rodada do Brasileirao 2026, placar a placar, e veja quais dois caem no saldo de gols.">
 <meta property="og:title" content="Quem cai - Brasileirao 2026">
-<meta property="og:description" content="Simule os jogos que faltam e veja quais dois caem.">
+<meta property="og:description" content="Simule a ultima rodada placar a placar e veja quais dois caem.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -61,9 +61,10 @@ const LIGA = [
   ["CHA", "Chapecoense", 26, 3, 8, 15, 28, 52],
 ];
 const NOMES = {}; LIGA.forEach((t) => (NOMES[t[0]] = t[1]));
-const FOCO = ["BOT", "VIT", "MIR", "COR", "INT", "GRE"];
-const CAEM = 2;        // quantos dos seis descem
-const FORA = ["CHA", "REM"];  // já rebaixados, não entram na disputa
+const FOCO = ["BOT", "MIR", "COR", "INT", "GRE"];
+const CAEM = 2;        // quantos destes cinco descem
+const FORA = ["CHA", "REM"];    // já rebaixados, não entram na disputa
+const ESCAPOU = ["VIT"];        // já salvos, saíram da briga por cima
 
 /* Jogos dos quatro daqui até o fim: [rodada, mandante, visitante] */
 const JOGOS = [
@@ -78,7 +79,11 @@ const JOGOS = [
   [36, "BOT", "SAO"], [36, "CAM", "COR"], [36, "FLU", "MIR"], [36, "INT", "VIT"], [36, "SAN", "GRE"],
   [37, "BOT", "BAH"], [37, "COR", "GRE"], [37, "INT", "RBB"], [37, "MIR", "CAP"], [37, "VIT", "SAN"],
   [38, "CRU", "INT"], [38, "GRE", "MIR"], [38, "REM", "COR"], [38, "SAN", "BOT"], [38, "VAS", "VIT"],
-].map(([r, h, a]) => ({ id: `${r}-${h}-${a}`, r, h, a, duelo: FOCO.includes(h) && FOCO.includes(a) }));
+]
+  /* Tirou um time do FOCO? Os jogos que eram só dele saem daqui sozinhos —
+     o placar continua valendo na classificação, via resultados.js.        */
+  .filter(([r, h, a]) => FOCO.includes(h) || FOCO.includes(a))
+  .map(([r, h, a]) => ({ id: `${r}-${h}-${a}`, r, h, a, duelo: FOCO.includes(h) && FOCO.includes(a) }));
 
 const RODADAS = [...new Set(JOGOS.map((j) => j.r))].sort((a, b) => a - b);
 const ULTIMA = Math.max(...RODADAS);
@@ -427,6 +432,165 @@ function Pontuacao({ pnt, rodando, recalcular }) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/*  Aba "Última": placar a placar, com a tabela refazendo o saldo      */
+/* ------------------------------------------------------------------ */
+const sinalSG = (v) => (v > 0 ? `+${v}` : String(v));
+
+function Lado({ code, casa }) {
+  return (
+    <span style={S.uLado}>
+      <Escudo code={code} size={20} />
+      <span style={S.uSigla}>{code}</span>
+      <span style={S.uCasa}>{casa ? "🏠" : "✈️"}</span>
+    </span>
+  );
+}
+
+function Passo({ valor, ativo, mais, menos }) {
+  return (
+    <span style={S.uPasso}>
+      <button style={S.uBtn} onClick={menos} aria-label="menos um gol">−</button>
+      <span style={{ ...S.uGol, color: ativo ? "#16181d" : "#c2c5bf" }} className="num">{valor}</span>
+      <button style={S.uBtn} onClick={mais} aria-label="mais um gol">+</button>
+    </span>
+  );
+}
+
+function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTudo, sortear }) {
+  if (!jogos.length) return (
+    <div style={S.bloco}>
+      <h2 style={S.h2}>Acabou</h2>
+      <p style={S.texto}>Todos os jogos já têm resultado oficial — não há mais o que simular.</p>
+    </div>
+  );
+  const semPlacar = jogos.filter((j) => !placares[j.id]);
+  const soSinal = jogos.filter((j) => !placares[j.id] && picks[j.id]);
+  const umaRodada = jogos.every((j) => j.r === jogos[0].r) ? jogos[0].r : null;
+  const caem = tab.slice(tab.length - CAEM);
+
+  /* pares vizinhos empatados em pontos: quem passou e por qual critério */
+  const desempates = [];
+  for (let i = 0; i < tab.length - 1; i++) {
+    const A = tab[i], B = tab[i + 1];
+    if (A.fim !== B.fim) continue;
+    const crit =
+      A.vFim !== B.vFim ? ["vitórias", A.vFim, B.vFim]
+      : A.sgFim !== B.sgFim ? ["saldo", sinalSG(A.sgFim), sinalSG(B.sgFim)]
+      : A.gpFim !== B.gpFim ? ["gols marcados", A.gpFim, B.gpFim]
+      : null;
+    desempates.push({ A, B, crit, corte: i === tab.length - CAEM - 1 });
+  }
+
+  return (
+    <>
+      <div style={S.bloco}>
+        <h2 style={S.h2}>A última rodada, gol a gol</h2>
+        <p style={S.texto}>
+          Os {jogos.length} jogos que decidem quem cai. Mexa no placar com − e + : a tabela
+          embaixo refaz pontos, vitórias e saldo na hora, na ordem dos critérios da CBF —
+          pontos, vitórias, saldo de gols, gols marcados.
+        </p>
+        <div style={S.uAcoes}>
+          <button style={S.act} onClick={sortear}>Sortear placares</button>
+          <button style={S.act} onClick={limparTudo} disabled={semPlacar.length === jogos.length}>Limpar</button>
+        </div>
+      </div>
+
+      {umaRodada && <p style={S.secao}>{umaRodada}ª rodada</p>}
+
+      {jogos.map((j) => {
+        const p = placares[j.id];
+        const [lh, la] = lam(j.h, j.a);
+        return (
+          <div key={j.id} style={S.uJogo}>
+            <div style={S.uTopo}>
+              {!umaRodada && <span style={S.uRod} className="num">{j.r}ª</span>}
+              <span style={S.uEsp} className="num">gols esperados {n2(lh)} × {n2(la)}</span>
+              {p && <button style={S.uLimpa} onClick={() => limparJogo(j)}>limpar</button>}
+            </div>
+            <div style={S.uCorpo}>
+              <Lado code={j.h} casa />
+              <Passo valor={p ? p[0] : 0} ativo={!!p}
+                menos={() => mexer(j, 0, -1)} mais={() => mexer(j, 0, +1)} />
+              <span style={S.uX}>×</span>
+              <Passo valor={p ? p[1] : 0} ativo={!!p}
+                menos={() => mexer(j, 1, -1)} mais={() => mexer(j, 1, +1)} />
+              <Lado code={j.a} />
+            </div>
+          </div>
+        );
+      })}
+
+      <div style={S.uBanner}>
+        <span style={S.uBannerK}>{semPlacar.length ? "Caem, com os placares de agora" : "Caem"}</span>
+        <span style={S.uBannerV}>{caem.map((t) => t.nome).join(" e ")}</span>
+      </div>
+
+      <div style={S.bloco}>
+        <div style={S.uCab}>
+          <span style={S.uPos} />
+          <span style={{ width: 18, flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>clube</span>
+          <span style={S.uNum}>P</span>
+          <span style={S.uNum}>V</span>
+          <span style={S.uNum}>SG</span>
+          <span style={S.uNumF}>GP</span>
+        </div>
+        {tab.map((t, i) => {
+          const cai = i >= tab.length - CAEM;
+          return (
+            <div key={t.code} style={{ ...S.uLinha, background: cai ? "#fbecea" : "#fff" }}>
+              <span style={{ ...S.uPos, color: cai ? "#8f2820" : "#8a8f96" }} className="num">{i + 1}</span>
+              <Escudo code={t.code} size={18} />
+              <span style={S.uNome}>{t.nome}</span>
+              <span style={{ ...S.uNum, ...S.uForte }} className="num">{t.fim}</span>
+              <span style={{ ...S.uNum, ...S.uForte }} className="num">{t.vFim}</span>
+              <span style={{ ...S.uNum, ...S.uForte }} className="num">{sinalSG(t.sgFim)}</span>
+              <span style={S.uNumF} className="num">{t.gpFim}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {desempates.length > 0 && (
+        <div style={S.bloco}>
+          <p style={S.secao}>Empatados em pontos</p>
+          {desempates.map(({ A, B, crit, corte }, i) => (
+            <div key={i} style={S.uDes}>
+              <span style={S.uDesT}>
+                <b>{A.code}</b> passa <b>{B.code}</b>{" "}
+                {crit ? <>{crit[0] === "saldo" ? "no saldo" : `nas ${crit[0]}`} ({crit[1]} × {crit[2]})</>
+                      : "— tudo igual até os gols marcados"}
+              </span>
+              {corte && <span style={S.uDesC}>define o rebaixamento</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {semPlacar.length > 0 && (
+        <p style={S.nota}>
+          Ainda sem placar: {semPlacar.map((j) => `${j.h}×${j.a}`).join(", ")}. Enquanto o jogo
+          está em branco, os dois times ficam com a campanha de hoje.
+        </p>
+      )}
+      {soSinal.length > 0 && (
+        <p style={S.nota}>
+          {soSinal.map((j) => `${j.h}×${j.a}`).join(", ")} está marcado só como vitória, empate ou
+          derrota na aba Grade: entra com os pontos, mas sem gols — o saldo não muda. Dê um placar
+          aqui para ele valer no saldo.
+        </p>
+      )}
+      <p style={S.nota}>
+        O que você marcar aqui também vale na Grade, no rodapé e nos 10 mil cenários.
+        Depois dos gols marcados o regulamento ainda tem confronto direto e cartões — isso
+        o app não tem, e um empate total nos quatro primeiros critérios aparece como aviso aqui.
+      </p>
+    </>
+  );
+}
+
 const CICLO = { undefined: "V", V: "E", E: "D", D: undefined };
 const risco = (d) => (d.quedaP === null ? d.quedaH : d.quedaP);
 /* Uma casa decimal: com 10 mil cenários o erro da simulação é de ±0,5 ponto
@@ -550,6 +714,7 @@ async function gerarImagem(args) {
 function App() {
   const [fonte, setFonte] = useState(() => window.RESULTADOS || "");
   const [picks, setPicks] = useState({});
+  const [placares, setPlacares] = useState({});
   const [mc, setMc] = useState(null);
   const [rodando, setRodando] = useState(false);
   const [aba, setAba] = useState("grade");
@@ -610,7 +775,41 @@ function App() {
   const set = (jogo, timeCol, val) => {
     const doMandante = jogo.h === timeCol ? val : val === "V" ? "D" : val === "D" ? "V" : val;
     setMc(null);
+    /* mexer na grade desmancha o placar: V/E/D não sabe de gols */
+    setPlacares((P) => { if (!P[jogo.id]) return P; const n = { ...P }; delete n[jogo.id]; return n; });
     setPicks((p) => { const n = { ...p }; if (!doMandante) delete n[jogo.id]; else n[jogo.id] = doMandante; return n; });
+  };
+
+  /* Aba Última: o palpite é um placar, e ele também vira V/E/D na grade */
+  const sinalDe = (g) => (g[0] > g[1] ? "V" : g[0] === g[1] ? "E" : "D");
+  const porPlacar = (novos) => {
+    setPlacares((P) => ({ ...P, ...novos }));
+    setPicks((p) => {
+      const n = { ...p };
+      Object.entries(novos).forEach(([id, g]) => (n[id] = sinalDe(g)));
+      return n;
+    });
+    setMc(null);
+  };
+  const mexer = (jogo, lado, passo) => {
+    const g = placares[jogo.id] ? placares[jogo.id].slice() : [0, 0];
+    g[lado] = Math.max(0, Math.min(9, g[lado] + passo));
+    porPlacar({ [jogo.id]: g });
+  };
+  const limparJogo = (jogo) => {
+    setPlacares((P) => { const n = { ...P }; delete n[jogo.id]; return n; });
+    setPicks((p) => { const n = { ...p }; delete n[jogo.id]; return n; });
+    setMc(null);
+  };
+  const limparTudo = () => {
+    setPlacares({});
+    setPicks((p) => { const n = { ...p }; pendentes.forEach((j) => delete n[j.id]); return n; });
+    setMc(null);
+  };
+  const sortearPlacares = () => {
+    const novos = {};
+    pendentes.forEach((j) => { const [lh, la] = lam(j.h, j.a); novos[j.id] = [rp(lh), rp(la)]; });
+    porPlacar(novos);
   };
   const verPor = (jogo, time) => {
     const r = picks[jogo.id]; if (!r) return undefined;
@@ -618,20 +817,27 @@ function App() {
   };
 
   const tabela = useMemo(() => {
-    const out = FOCO.map((c) => ({ ...T[c], add: 0, addV: 0, feitos: 0, total: 0 }));
+    const out = FOCO.map((c) => ({ ...T[c], add: 0, addV: 0, addGP: 0, addGC: 0, feitos: 0, total: 0 }));
     const by = {}; out.forEach((o) => (by[o.code] = o));
     pendentes.forEach((j) => {
+      const p = placares[j.id];
       [j.h, j.a].filter((t) => FOCO.includes(t)).forEach((t) => {
         const o = by[t]; o.total++;
         const r = verPor(j, t); if (!r) return;
         o.feitos++;
         if (r === "V") { o.add += 3; o.addV++; } else if (r === "E") o.add += 1;
+        /* gols só entram quando o palpite tem placar (aba Última) */
+        if (p) { const casa = j.h === t; o.addGP += casa ? p[0] : p[1]; o.addGC += casa ? p[1] : p[0]; }
       });
     });
-    out.forEach((o) => { o.fim = o.pts + o.add; o.vFim = o.v + o.addV; });
-    out.sort((x, y) => y.fim - x.fim || y.vFim - x.vFim || y.sg - x.sg);
+    out.forEach((o) => {
+      o.fim = o.pts + o.add; o.vFim = o.v + o.addV;
+      o.gpFim = o.gp + o.addGP; o.gcFim = o.gc + o.addGC;
+      o.sgFim = o.gpFim - o.gcFim;
+    });
+    out.sort((x, y) => y.fim - x.fim || y.vFim - x.vFim || y.sgFim - x.sgFim || y.gpFim - x.gpFim);
     return out;
-  }, [picks, T, pendentes]);
+  }, [picks, placares, T, pendentes]);
 
   const faltam = pendentes.filter((j) => !picks[j.id]).length;
 
@@ -802,12 +1008,6 @@ function App() {
     a.href = img.url; a.download = "quem-cai.png"; a.click();
   };
 
-  const vizinhos = useMemo(() =>
-    Object.values(T)
-      .filter((t) => !FOCO.includes(t.code) && !FORA.includes(t.code))
-      .sort((a, b) => a.pts - b.pts || a.sg - b.sg)
-      .slice(0, 3), [T]);
-
   const problemas = [...erros, ...avisos];
 
   return (
@@ -822,7 +1022,7 @@ function App() {
       <header style={S.head}>
         <div style={S.faixa}>
           <div style={S.abas}>
-            {[["grade", "Grade"], ["pontuacao", "Pontuação"], ["modelo", "Modelo"]].map(([k, r]) => (
+            {[["grade", "Grade"], ["ultima", "Última"], ["pontuacao", "Pontuação"], ["modelo", "Modelo"]].map(([k, r]) => (
               <button key={k} onClick={() => setAba(k)}
                 style={{ ...S.aba, ...(aba === k ? S.abaOn : {}) }}>{r}</button>
             ))}
@@ -848,6 +1048,11 @@ function App() {
             <b>resultados.js precisa de atenção</b>
             {problemas.map((e, i) => <div key={i}>{e}</div>)}
           </div>
+        )}
+
+        {aba === "ultima" && (
+          <Ultima jogos={pendentes} placares={placares} picks={picks} tab={tabela} lam={lam}
+            mexer={mexer} limparJogo={limparJogo} limparTudo={limparTudo} sortear={sortearPlacares} />
         )}
 
         {aba === "pontuacao" && (
@@ -971,8 +1176,9 @@ function App() {
         </div>
 
         <p style={S.aviso}>
-          Quem vem logo acima: {vizinhos.map((t) => `${t.nome} ${t.pts}`).join(", ")}.
-          Se algum deles despencar, a conta de seis times deixa de valer.
+          Fora da conta: {ESCAPOU.map((c) => `${NOMES[c]} ${T[c].pts} (${T[c].v}V)`).join(", ")} por cima —
+          nenhum destes {FOCO.length} chega a essa contagem de vitórias;{" "}
+          {FORA.map((c) => NOMES[c]).join(" e ")} por baixo, já rebaixados.
         </p>
         </>}
       </main>
@@ -1042,14 +1248,14 @@ const S = {
   jGols: { width: 62, textAlign: "right", fontSize: 11.5, color: "#3d4148" },
   jPct: { width: 26, textAlign: "right", fontSize: 11.5, fontWeight: 700 },
   jVazio: { fontSize: 12, color: "#8a8f96", padding: "4px 0" },
-  cols: { display: "grid", gridTemplateColumns: "24px repeat(6,1fr)", gap: 3 },
+  cols: { display: "grid", gridTemplateColumns: `24px repeat(${FOCO.length},1fr)`, gap: 3 },
   colHead: { display: "flex", flexDirection: "column", alignItems: "center", gap: 2, paddingBottom: 6 },
     colName: { fontSize: 11, fontWeight: 700, letterSpacing: ".2px" },
   colPts: { fontSize: 11, color: "#6b7076" },
 
   main: { flex: 1, padding: "8px 8px 146px", maxWidth: 560, width: "100%", margin: "0 auto" },
   erro: { background: "#fff6e5", border: "1px solid #e8c07d", borderRadius: 8, padding: "9px 11px", fontSize: 12.5, lineHeight: 1.5, marginBottom: 10 },
-  linha: { display: "grid", gridTemplateColumns: "24px repeat(6,1fr)", gap: 3, marginBottom: 5, alignItems: "stretch" },
+  linha: { display: "grid", gridTemplateColumns: `24px repeat(${FOCO.length},1fr)`, gap: 3, marginBottom: 5, alignItems: "stretch" },
   rlabel: { fontSize: 11, fontWeight: 600, color: "#6b7076", display: "flex", alignItems: "center", justifyContent: "flex-end", paddingRight: 2 },
   vazio: { background: "#e3e5df", borderRadius: 6, display: "grid", placeItems: "center", color: "#b9bcb6", fontSize: 13 },
   cel: { background: "#fff", border: "2px solid #dcdeD8", borderRadius: 6, padding: "4px 1px 3px", display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 },
@@ -1088,6 +1294,36 @@ const S = {
   pVal: { position: "relative", fontSize: 12, fontWeight: 700, paddingLeft: 7 },
   pBtn: { width: "100%", marginTop: 12, background: "#fff", border: "1px solid #16181d", color: "#16181d", borderRadius: 8, padding: "9px", fontSize: 14, fontWeight: 600 },
 
+  uAcoes: { display: "flex", gap: 8, marginTop: 2 },
+  uJogo: { background: "#fff", border: "1px solid #d5d7d1", borderRadius: 10, padding: "7px 10px 10px", marginBottom: 8 },
+  uTopo: { display: "flex", alignItems: "baseline", gap: 8, paddingBottom: 4 },
+  uRod: { fontSize: 10.5, fontWeight: 700, color: "#8a8f96", letterSpacing: ".2px" },
+  uEsp: { flex: 1, fontSize: 10.5, color: "#b0b4ae" },
+  uLimpa: { fontSize: 10.5, fontWeight: 600, color: "#8a8f96", textDecoration: "underline" },
+  uCorpo: { display: "flex", alignItems: "center", justifyContent: "center", gap: 6 },
+  uLado: { width: 42, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, flexShrink: 0 },
+  uSigla: { fontSize: 10.5, fontWeight: 700, letterSpacing: ".2px" },
+  uCasa: { fontSize: 9.5 },
+  uPasso: { display: "flex", alignItems: "center", gap: 1 },
+  uBtn: { width: 30, height: 34, fontSize: 19, fontWeight: 600, color: "#6b7076", background: "#f4f5f2", borderRadius: 7 },
+  uGol: { width: 28, textAlign: "center", fontSize: 23, fontWeight: 700 },
+  uX: { fontSize: 12, color: "#b0b4ae", padding: "0 1px" },
+
+  uBanner: { display: "flex", flexDirection: "column", gap: 1, background: "#fbecea", border: "1px solid #e8c3bc", borderRadius: 10, padding: "9px 12px", marginBottom: 12 },
+  uBannerK: { fontSize: 10.5, fontWeight: 600, color: "#8f2820", textTransform: "lowercase" },
+  uBannerV: { fontSize: 17, fontWeight: 700, color: "#8f2820", lineHeight: 1.2 },
+
+  uCab: { display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: "#8a8f96", fontWeight: 600, padding: "0 4px 5px" },
+  uLinha: { display: "flex", alignItems: "center", gap: 6, padding: "5px 4px", borderTop: "1px solid #eceee8", borderRadius: 5 },
+  uPos: { width: 13, textAlign: "center", fontSize: 11, fontWeight: 700, flexShrink: 0 },
+  uNome: { flex: 1, fontSize: 12.5, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  uNum: { width: 30, textAlign: "right", fontSize: 11, flexShrink: 0 },
+  uForte: { fontSize: 14.5, fontWeight: 700 },
+  uNumF: { width: 24, textAlign: "right", fontSize: 11, color: "#b0b4ae", flexShrink: 0 },
+  uDes: { display: "flex", alignItems: "baseline", gap: 8, padding: "4px 0", borderTop: "1px solid #f4f5f2" },
+  uDesT: { flex: 1, fontSize: 12, color: "#3d4148", lineHeight: 1.45 },
+  uDesC: { fontSize: 9.5, fontWeight: 700, color: "#8f2820", background: "#fbecea", borderRadius: 4, padding: "2px 5px", whiteSpace: "nowrap" },
+
   corte: { display: "flex", alignItems: "center", gap: 8, paddingBottom: 9 },
   corteK: { fontSize: 12.5, color: "#6b7076" },
   sel: { flex: 1, fontSize: 13.5, fontWeight: 600, padding: "7px 8px", borderRadius: 7, border: "1px solid #d5d7d1", background: "#fff", color: "#16181d" },
@@ -1095,7 +1331,7 @@ const S = {
   mcNota: { margin: "9px 0 0", fontSize: 11.5, color: "#8a8f96", lineHeight: 1.4 },
   aviso: { marginTop: 14, fontSize: 12, lineHeight: 1.5, color: "#8a8f96", maxWidth: "52ch" },
 
-  foot: { position: "fixed", left: 0, right: 0, bottom: 0, background: "#fff", borderTop: "1px solid #d5d7d1", padding: "8px 8px calc(9px + env(safe-area-inset-bottom))", display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 4, maxWidth: 560, margin: "0 auto" },
+  foot: { position: "fixed", left: 0, right: 0, bottom: 0, background: "#fff", borderTop: "1px solid #d5d7d1", padding: "8px 8px calc(9px + env(safe-area-inset-bottom))", display: "grid", gridTemplateColumns: `repeat(${FOCO.length},1fr)`, gap: 4, maxWidth: 560, margin: "0 auto" },
   fItem: { borderRadius: 7, padding: "6px 2px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 },
   fPts: { fontSize: 17, fontWeight: 700, lineHeight: 1 },
   fSub: { fontSize: 9, color: "#8a8f96" },
