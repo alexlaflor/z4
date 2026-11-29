@@ -81,6 +81,10 @@ window.RESULTADOS = `
 36,SAN,GRE,0,2
 36,CAM,COR,1,1
 37,BOT,BAH,1,2
+37,INT,RBB,1,0
+37,COR,GRE,3,1
+37,MIR,CAP,3,0
+37,VIT,SAN,2,3
 `;
 
 /* Opcional: em vez de editar a lista acima, você pode publicar uma
