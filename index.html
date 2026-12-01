@@ -61,10 +61,15 @@ const LIGA = [
   ["CHA", "Chapecoense", 26, 3, 8, 15, 28, 52],
 ];
 const NOMES = {}; LIGA.forEach((t) => (NOMES[t[0]] = t[1]));
-const FOCO = ["BOT", "MIR", "COR", "INT", "GRE"];
-const CAEM = 2;        // quantos destes cinco descem
-const FORA = ["CHA", "REM"];    // já rebaixados, não entram na disputa
-const ESCAPOU = ["VIT"];        // já salvos, saíram da briga por cima
+const FOCO = ["BOT", "MIR", "INT", "GRE"];
+const CAEM = 2;        // quantos destes quatro descem
+const FORA = ["CHA", "REM"];      // já rebaixados, não entram na disputa
+const ESCAPOU = ["VIT", "COR"];   // já salvos, saíram da briga por cima
+
+/* Cartões depois da 37ª rodada: [vermelhos, amarelos]. Entram como 5º e
+   6º critérios de desempate, depois dos gols marcados. Só fazem falta
+   para quem pode empatar em tudo — hoje, Grêmio e Mirassol.          */
+const CARTOES = { GRE: [10, 96], MIR: [10, 95] };
 
 /* Jogos dos quatro daqui até o fim: [rodada, mandante, visitante] */
 const JOGOS = [
@@ -128,6 +133,8 @@ function construir(oficiais) {
   });
   Object.values(T).forEach((t) => {
     t.pts = t.v * 3 + t.e; t.sg = t.gp - t.gc;
+    t.cv = CARTOES[t.code] ? CARTOES[t.code][0] : null;
+    t.ca = CARTOES[t.code] ? CARTOES[t.code][1] : null;
     if (t.j > 38) avisos.push(`${t.nome} está com ${t.j} jogos — algum resultado foi lançado duas vezes.`);
   });
   /* Fatia do mandante medida, não chutada: parte dos 269 jogos até a 27ª
@@ -437,6 +444,27 @@ function Pontuacao({ pnt, rodando, recalcular }) {
 /* ------------------------------------------------------------------ */
 const sinalSG = (v) => (v > 0 ? `+${v}` : String(v));
 
+/* 5º e 6º critérios da CBF: menos vermelhos, depois menos amarelos.
+   Vale 0 (segue o desempate adiante) para quem não tem dado de cartão.
+   O confronto direto, que viria antes, fica de fora de propósito: na
+   única dupla que ainda pode empatar até os gols marcados — Grêmio e
+   Mirassol — os dois jogos se anulam. O Mirassol ganhou por 2 a 1 na
+   19ª, e qualquer vitória do Grêmio por 1 gol agora fecha o agregado
+   em 2 a 2, com saldo zero para os dois. Ou seja: sempre que o
+   confronto direto for chamado nesta rodada, ele empata.             */
+const porCartoes = (acv, aca, bcv, bca) =>
+  (acv == null || bcv == null ? 0 : (acv - bcv) || (aca - bca));
+
+function MiniPasso({ valor, mais, menos, rotulo }) {
+  return (
+    <span style={S.uMini}>
+      <button style={S.uMiniB} onClick={menos} aria-label={`menos um ${rotulo}`}>−</button>
+      <span style={S.uMiniV} className="num">{valor}</span>
+      <button style={S.uMiniB} onClick={mais} aria-label={`mais um ${rotulo}`}>+</button>
+    </span>
+  );
+}
+
 function Lado({ code, casa }) {
   return (
     <span style={S.uLado}>
@@ -457,7 +485,7 @@ function Passo({ valor, ativo, mais, menos }) {
   );
 }
 
-function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTudo, sortear }) {
+function Ultima({ jogos, placares, cartoes, picks, tab, T, lam, mexer, mexerCartao, limparJogo, limparTudo, sortear }) {
   if (!jogos.length) return (
     <div style={S.bloco}>
       <h2 style={S.h2}>Acabou</h2>
@@ -474,12 +502,15 @@ function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTud
   for (let i = 0; i < tab.length - 1; i++) {
     const A = tab[i], B = tab[i + 1];
     if (A.fim !== B.fim) continue;
+    const temCart = A.cvFim != null && B.cvFim != null;
     const crit =
-      A.vFim !== B.vFim ? ["vitórias", A.vFim, B.vFim]
-      : A.sgFim !== B.sgFim ? ["saldo", sinalSG(A.sgFim), sinalSG(B.sgFim)]
-      : A.gpFim !== B.gpFim ? ["gols marcados", A.gpFim, B.gpFim]
+      A.vFim !== B.vFim ? ["nas vitórias", A.vFim, B.vFim]
+      : A.sgFim !== B.sgFim ? ["no saldo", sinalSG(A.sgFim), sinalSG(B.sgFim)]
+      : A.gpFim !== B.gpFim ? ["nos gols marcados", A.gpFim, B.gpFim]
+      : temCart && A.cvFim !== B.cvFim ? ["com menos vermelhos", A.cvFim, B.cvFim]
+      : temCart && A.caFim !== B.caFim ? ["com menos amarelos", A.caFim, B.caFim]
       : null;
-    desempates.push({ A, B, crit, corte: i === tab.length - CAEM - 1 });
+    desempates.push({ A, B, crit, temCart, corte: i === tab.length - CAEM - 1 });
   }
 
   return (
@@ -518,6 +549,30 @@ function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTud
                 menos={() => mexer(j, 1, -1)} mais={() => mexer(j, 1, +1)} />
               <Lado code={j.a} />
             </div>
+            {CARTOES[j.h] && CARTOES[j.a] && (() => {
+              const ct = cartoes[j.id] || [0, 0, 0, 0];
+              return (
+                <div style={S.uCart}>
+                  <div style={S.uCartT}>
+                    <span style={S.uCartL}>cartões neste jogo</span>
+                    <span style={S.uCartM} className="num">
+                      média {n2(T[j.h].ca / T[j.h].j)} × {n2(T[j.a].ca / T[j.a].j)} amarelos
+                    </span>
+                  </div>
+                  {[[j.h, 0], [j.a, 2]].map(([t, off]) => (
+                    <div key={t} style={S.uCartR}>
+                      <span style={S.uCartS}>{t}</span>
+                      <span style={S.uCartG}>🟨</span>
+                      <MiniPasso valor={ct[off + 1]} rotulo="amarelo"
+                        menos={() => mexerCartao(j, off + 1, -1)} mais={() => mexerCartao(j, off + 1, +1)} />
+                      <span style={S.uCartG}>🟥</span>
+                      <MiniPasso valor={ct[off]} rotulo="vermelho"
+                        menos={() => mexerCartao(j, off, -1)} mais={() => mexerCartao(j, off, +1)} />
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         );
       })}
@@ -556,12 +611,14 @@ function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTud
       {desempates.length > 0 && (
         <div style={S.bloco}>
           <p style={S.secao}>Empatados em pontos</p>
-          {desempates.map(({ A, B, crit, corte }, i) => (
+          {desempates.map(({ A, B, crit, temCart, corte }, i) => (
             <div key={i} style={S.uDes}>
               <span style={S.uDesT}>
-                <b>{A.code}</b> passa <b>{B.code}</b>{" "}
-                {crit ? <>{crit[0] === "saldo" ? "no saldo" : `nas ${crit[0]}`} ({crit[1]} × {crit[2]})</>
-                      : "— tudo igual até os gols marcados"}
+                {crit
+                  ? <><b>{A.code}</b> passa <b>{B.code}</b> {crit[0]} ({crit[1]} × {crit[2]})</>
+                  : temCart
+                    ? <><b>{A.code}</b> e <b>{B.code}</b> empatam até nos cartões — iria a sorteio na CBF</>
+                    : <><b>{A.code}</b> e <b>{B.code}</b>: tudo igual até os gols marcados, e não tenho os cartões dos dois</>}
               </span>
               {corte && <span style={S.uDesC}>define o rebaixamento</span>}
             </div>
@@ -584,8 +641,12 @@ function Ultima({ jogos, placares, picks, tab, lam, mexer, limparJogo, limparTud
       )}
       <p style={S.nota}>
         O que você marcar aqui também vale na Grade, no rodapé e nos 10 mil cenários.
-        Depois dos gols marcados o regulamento ainda tem confronto direto e cartões — isso
-        o app não tem, e um empate total nos quatro primeiros critérios aparece como aviso aqui.
+        Depois dos gols marcados entram os cartões: menos vermelhos, depois menos amarelos.
+        Grêmio e Mirassol chegam à 38ª com {T.GRE.cv} vermelhos e {T.GRE.ca} amarelos contra{" "}
+        {T.MIR.cv} e {T.MIR.ca} — um amarelo de diferença, que o jogo entre eles pode virar.
+        O confronto direto, que viria antes dos cartões, fica de fora porque sempre empata
+        nessa dupla: o Mirassol venceu por 2 a 1 na 19ª, e qualquer vitória do Grêmio por
+        um gol fecha o agregado em 2 a 2.
       </p>
     </>
   );
@@ -715,6 +776,7 @@ function App() {
   const [fonte, setFonte] = useState(() => window.RESULTADOS || "");
   const [picks, setPicks] = useState({});
   const [placares, setPlacares] = useState({});
+  const [cartoes, setCartoes] = useState({});
   const [mc, setMc] = useState(null);
   const [rodando, setRodando] = useState(false);
   const [aba, setAba] = useState("grade");
@@ -796,19 +858,33 @@ function App() {
     g[lado] = Math.max(0, Math.min(9, g[lado] + passo));
     porPlacar({ [jogo.id]: g });
   };
+  /* cartões do jogo: [vermelhos casa, amarelos casa, vermelhos fora, amarelos fora] */
+  const mexerCartao = (jogo, pos, passo) => {
+    const c = cartoes[jogo.id] ? cartoes[jogo.id].slice() : [0, 0, 0, 0];
+    c[pos] = Math.max(0, Math.min(pos % 2 === 0 ? 5 : 12, c[pos] + passo));
+    setCartoes((C) => ({ ...C, [jogo.id]: c }));
+    setMc(null);
+  };
   const limparJogo = (jogo) => {
     setPlacares((P) => { const n = { ...P }; delete n[jogo.id]; return n; });
+    setCartoes((C) => { const n = { ...C }; delete n[jogo.id]; return n; });
     setPicks((p) => { const n = { ...p }; delete n[jogo.id]; return n; });
     setMc(null);
   };
   const limparTudo = () => {
-    setPlacares({});
+    setPlacares({}); setCartoes({});
     setPicks((p) => { const n = { ...p }; pendentes.forEach((j) => delete n[j.id]); return n; });
     setMc(null);
   };
   const sortearPlacares = () => {
-    const novos = {};
-    pendentes.forEach((j) => { const [lh, la] = lam(j.h, j.a); novos[j.id] = [rp(lh), rp(la)]; });
+    const novos = {}, cart = {};
+    pendentes.forEach((j) => {
+      const [lh, la] = lam(j.h, j.a); novos[j.id] = [rp(lh), rp(la)];
+      if (T[j.h].cv != null && T[j.a].cv != null)
+        cart[j.id] = [rp(T[j.h].cv / T[j.h].j), rp(T[j.h].ca / T[j.h].j),
+                      rp(T[j.a].cv / T[j.a].j), rp(T[j.a].ca / T[j.a].j)];
+    });
+    setCartoes((C) => ({ ...C, ...cart }));
     porPlacar(novos);
   };
   const verPor = (jogo, time) => {
@@ -817,10 +893,10 @@ function App() {
   };
 
   const tabela = useMemo(() => {
-    const out = FOCO.map((c) => ({ ...T[c], add: 0, addV: 0, addGP: 0, addGC: 0, feitos: 0, total: 0 }));
+    const out = FOCO.map((c) => ({ ...T[c], add: 0, addV: 0, addGP: 0, addGC: 0, addCV: 0, addCA: 0, feitos: 0, total: 0 }));
     const by = {}; out.forEach((o) => (by[o.code] = o));
     pendentes.forEach((j) => {
-      const p = placares[j.id];
+      const p = placares[j.id], ct = cartoes[j.id];
       [j.h, j.a].filter((t) => FOCO.includes(t)).forEach((t) => {
         const o = by[t]; o.total++;
         const r = verPor(j, t); if (!r) return;
@@ -828,16 +904,20 @@ function App() {
         if (r === "V") { o.add += 3; o.addV++; } else if (r === "E") o.add += 1;
         /* gols só entram quando o palpite tem placar (aba Última) */
         if (p) { const casa = j.h === t; o.addGP += casa ? p[0] : p[1]; o.addGC += casa ? p[1] : p[0]; }
+        if (ct) { const off = j.h === t ? 0 : 2; o.addCV += ct[off]; o.addCA += ct[off + 1]; }
       });
     });
     out.forEach((o) => {
       o.fim = o.pts + o.add; o.vFim = o.v + o.addV;
       o.gpFim = o.gp + o.addGP; o.gcFim = o.gc + o.addGC;
       o.sgFim = o.gpFim - o.gcFim;
+      o.cvFim = o.cv == null ? null : o.cv + o.addCV;
+      o.caFim = o.ca == null ? null : o.ca + o.addCA;
     });
-    out.sort((x, y) => y.fim - x.fim || y.vFim - x.vFim || y.sgFim - x.sgFim || y.gpFim - x.gpFim);
+    out.sort((x, y) => y.fim - x.fim || y.vFim - x.vFim || y.sgFim - x.sgFim || y.gpFim - x.gpFim
+      || porCartoes(x.cvFim, x.caFim, y.cvFim, y.caFim));
     return out;
-  }, [picks, placares, T, pendentes]);
+  }, [picks, placares, cartoes, T, pendentes]);
 
   const faltam = pendentes.filter((j) => !picks[j.id]).length;
 
@@ -856,7 +936,8 @@ function App() {
      porque a coluna "rod. X" usa uma foto antiga do campeonato.          */
   const cenario = (acc, jogos, usarPicks, Tb, lamb) => {
     const st = {};
-    FOCO.forEach((c) => (st[c] = { pts: Tb[c].pts, v: Tb[c].v, gp: Tb[c].gp, gc: Tb[c].gc }));
+    FOCO.forEach((c) => (st[c] = { pts: Tb[c].pts, v: Tb[c].v, gp: Tb[c].gp, gc: Tb[c].gc,
+                                   cv: Tb[c].cv, ca: Tb[c].ca }));
     jogos.forEach((j) => {
       const [lh, la] = lamb(j.h, j.a);
       let x, y, fix = usarPicks ? picks[j.id] : undefined, n = 0;
@@ -869,10 +950,16 @@ function App() {
       if (fix && n >= 60) { x = fix === "V" ? 1 : 0; y = fix === "D" ? 1 : 0; }
       if (st[j.h]) { const o = st[j.h]; o.gp += x; o.gc += y; if (x > y) { o.pts += 3; o.v++; } else if (x === y) o.pts++; }
       if (st[j.a]) { const o = st[j.a]; o.gp += y; o.gc += x; if (y > x) { o.pts += 3; o.v++; } else if (x === y) o.pts++; }
+      /* cartões do jogo, no ritmo de cada time — só para quem tem o dado */
+      [j.h, j.a].forEach((t) => {
+        const o = st[t]; if (!o || o.cv == null) return;
+        o.cv += rp(Tb[t].cv / Tb[t].j); o.ca += rp(Tb[t].ca / Tb[t].j);
+      });
     });
     const ord = FOCO.slice().sort((a, b) => {
       const A = st[a], B = st[b];
-      return B.pts - A.pts || B.v - A.v || (B.gp - B.gc) - (A.gp - A.gc) || B.gp - A.gp || Math.random() - 0.5;
+      return B.pts - A.pts || B.v - A.v || (B.gp - B.gc) - (A.gp - A.gc) || B.gp - A.gp
+        || porCartoes(A.cv, A.ca, B.cv, B.ca) || Math.random() - 0.5;
     });
     const baixo = new Set();
     for (let k = FOCO.length - CAEM; k < FOCO.length; k++) { acc.queda[ord[k]]++; baixo.add(ord[k]); }
@@ -1051,8 +1138,9 @@ function App() {
         )}
 
         {aba === "ultima" && (
-          <Ultima jogos={pendentes} placares={placares} picks={picks} tab={tabela} lam={lam}
-            mexer={mexer} limparJogo={limparJogo} limparTudo={limparTudo} sortear={sortearPlacares} />
+          <Ultima jogos={pendentes} placares={placares} cartoes={cartoes} picks={picks}
+            tab={tabela} T={T} lam={lam} mexer={mexer} mexerCartao={mexerCartao}
+            limparJogo={limparJogo} limparTudo={limparTudo} sortear={sortearPlacares} />
         )}
 
         {aba === "pontuacao" && (
@@ -1176,8 +1264,8 @@ function App() {
         </div>
 
         <p style={S.aviso}>
-          Fora da conta: {ESCAPOU.map((c) => `${NOMES[c]} ${T[c].pts} (${T[c].v}V)`).join(", ")} por cima —
-          nenhum destes {FOCO.length} chega a essa contagem de vitórias;{" "}
+          Fora da conta: {ESCAPOU.map((c) => `${NOMES[c]} ${T[c].pts}`).join(" e ")} por cima, fora de
+          alcance realista — só cairiam com goleada de quem está aqui embaixo;{" "}
           {FORA.map((c) => NOMES[c]).join(" e ")} por baixo, já rebaixados.
         </p>
         </>}
@@ -1320,6 +1408,17 @@ const S = {
   uNum: { width: 30, textAlign: "right", fontSize: 11, flexShrink: 0 },
   uForte: { fontSize: 14.5, fontWeight: 700 },
   uNumF: { width: 24, textAlign: "right", fontSize: 11, color: "#b0b4ae", flexShrink: 0 },
+  uCart: { marginTop: 8, paddingTop: 7, borderTop: "1px dashed #e1e3dd" },
+  uCartT: { display: "flex", alignItems: "baseline", gap: 8, paddingBottom: 5 },
+  uCartL: { fontSize: 10.5, fontWeight: 700, color: "#8a8f96", letterSpacing: ".2px" },
+  uCartM: { flex: 1, textAlign: "right", fontSize: 10.5, color: "#b0b4ae" },
+  uCartR: { display: "flex", alignItems: "center", justifyContent: "center", gap: 5, paddingTop: 3 },
+  uCartS: { width: 34, fontSize: 11, fontWeight: 700, letterSpacing: ".2px" },
+  uCartG: { fontSize: 11, paddingLeft: 4 },
+  uMini: { display: "flex", alignItems: "center", gap: 1 },
+  uMiniB: { width: 25, height: 27, fontSize: 15, fontWeight: 600, color: "#6b7076", background: "#f4f5f2", borderRadius: 6 },
+  uMiniV: { width: 19, textAlign: "center", fontSize: 14, fontWeight: 700 },
+
   uDes: { display: "flex", alignItems: "baseline", gap: 8, padding: "4px 0", borderTop: "1px solid #f4f5f2" },
   uDesT: { flex: 1, fontSize: 12, color: "#3d4148", lineHeight: 1.45 },
   uDesC: { fontSize: 9.5, fontWeight: 700, color: "#8f2820", background: "#fbecea", borderRadius: 4, padding: "2px 5px", whiteSpace: "nowrap" },
