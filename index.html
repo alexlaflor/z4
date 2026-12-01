@@ -589,8 +589,10 @@ function Ultima({ jogos, placares, cartoes, picks, tab, T, lam, mexer, mexerCart
           <span style={{ flex: 1 }}>clube</span>
           <span style={S.uNum}>P</span>
           <span style={S.uNum}>V</span>
-          <span style={S.uNum}>SG</span>
+          <span style={S.uNumSG}>SG</span>
           <span style={S.uNumF}>GP</span>
+          <span style={S.uNumC} title="cartões vermelhos">🟥</span>
+          <span style={S.uNumC} title="cartões amarelos">🟨</span>
         </div>
         {tab.map((t, i) => {
           const cai = i >= tab.length - CAEM;
@@ -601,8 +603,10 @@ function Ultima({ jogos, placares, cartoes, picks, tab, T, lam, mexer, mexerCart
               <span style={S.uNome}>{t.nome}</span>
               <span style={{ ...S.uNum, ...S.uForte }} className="num">{t.fim}</span>
               <span style={{ ...S.uNum, ...S.uForte }} className="num">{t.vFim}</span>
-              <span style={{ ...S.uNum, ...S.uForte }} className="num">{sinalSG(t.sgFim)}</span>
+              <span style={{ ...S.uNumSG, ...S.uForte }} className="num">{sinalSG(t.sgFim)}</span>
               <span style={S.uNumF} className="num">{t.gpFim}</span>
+              <span style={S.uNumC} className="num">{t.cvFim == null ? "–" : t.cvFim}</span>
+              <span style={S.uNumC} className="num">{t.caFim == null ? "–" : t.caFim}</span>
             </div>
           );
         })}
@@ -1401,13 +1405,15 @@ const S = {
   uBannerK: { fontSize: 10.5, fontWeight: 600, color: "#8f2820", textTransform: "lowercase" },
   uBannerV: { fontSize: 17, fontWeight: 700, color: "#8f2820", lineHeight: 1.2 },
 
-  uCab: { display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: "#8a8f96", fontWeight: 600, padding: "0 4px 5px" },
-  uLinha: { display: "flex", alignItems: "center", gap: 6, padding: "5px 4px", borderTop: "1px solid #eceee8", borderRadius: 5 },
+  uCab: { display: "flex", alignItems: "center", gap: 5, fontSize: 10, color: "#8a8f96", fontWeight: 600, padding: "0 4px 5px" },
+  uLinha: { display: "flex", alignItems: "center", gap: 5, padding: "5px 4px", borderTop: "1px solid #eceee8", borderRadius: 5 },
   uPos: { width: 13, textAlign: "center", fontSize: 11, fontWeight: 700, flexShrink: 0 },
   uNome: { flex: 1, fontSize: 12.5, fontWeight: 700, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  uNum: { width: 30, textAlign: "right", fontSize: 11, flexShrink: 0 },
+  uNum: { width: 25, textAlign: "right", fontSize: 11, flexShrink: 0 },
+  uNumSG: { width: 29, textAlign: "right", fontSize: 11, flexShrink: 0 },
   uForte: { fontSize: 14.5, fontWeight: 700 },
-  uNumF: { width: 24, textAlign: "right", fontSize: 11, color: "#b0b4ae", flexShrink: 0 },
+  uNumF: { width: 20, textAlign: "right", fontSize: 11, color: "#b0b4ae", flexShrink: 0 },
+  uNumC: { width: 21, textAlign: "right", fontSize: 11, color: "#6b7076", flexShrink: 0 },
   uCart: { marginTop: 8, paddingTop: 7, borderTop: "1px dashed #e1e3dd" },
   uCartT: { display: "flex", alignItems: "baseline", gap: 8, paddingBottom: 5 },
   uCartL: { fontSize: 10.5, fontWeight: 700, color: "#8a8f96", letterSpacing: ".2px" },
